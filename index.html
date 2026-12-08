@@ -98,6 +98,14 @@ textarea.tall{min-height:140px}
 .kp-name{font-weight:700;font-size:16px;display:flex;align-items:baseline;gap:8px}
 .kp-name small{margin-left:auto;font-weight:400;color:var(--sub);font-size:13px;white-space:nowrap}
 .kp-tag{display:inline-block;font-size:13px;font-weight:600;color:#6a4fb3;background:#f1ecfb;border-radius:999px;padding:2px 10px;margin-top:6px}
+.kp-lec{display:flex;align-items:center;gap:10px;width:100%;text-align:left;font-size:17px}
+.kp-lec small{display:block;color:var(--sub);font-size:13px;font-weight:400;margin-top:3px}
+.kp-lec i{font-style:normal;color:var(--sub);font-size:24px;transition:transform .2s}
+.kp-lec.open i{transform:rotate(90deg)}
+.kp-body{margin-top:6px;border-top:1px solid var(--line)}
+.kp-more{margin-top:8px}
+.kp-more summary{font-size:14px;color:#6a4fb3;cursor:pointer;padding:4px 0}
+.err{color:#e53935}
 .bhead .kp-btn{font-size:14px;font-weight:600;color:#6a4fb3;background:#f1ecfb;border-radius:999px;padding:4px 12px}
 .markbar{position:sticky;bottom:calc(10px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:10px;margin-top:14px;padding:10px 12px 10px 18px;background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:0 6px 24px rgba(0,0,0,.12)}
 .gh{display:flex;align-items:baseline;justify-content:space-between}
@@ -316,7 +324,7 @@ var DB = {
   clear: function(s){ return this.req(s, 'readwrite', function(o){ return o.clear(); }); }
 };
 
-var S = { tab:'tree', questions:[], banks:[], prog:{}, settings:null, draft:null, openQ:null, openLec:null, kpOpen:null, lp:null, mark:null, lecView:'order', ui:{}, secOpen:{ child:true } };
+var S = { tab:'tree', questions:[], banks:[], prog:{}, settings:null, draft:null, openQ:null, openLec:null, kpOpen:null, kpLec:{}, lp:null, mark:null, lecView:'order', ui:{}, secOpen:{ child:true } };
 
 function defaultSettings(){
   return { childName:'', grade:'三年级', system:'学而思', ref:'',
@@ -973,14 +981,8 @@ function renderLecture(){
   if (items.length && pts) h += '<div class="seg"><button class="' + (S.lecView === 'order' ? 'on' : '') + '" data-act="lecView" data-v="order">按讲义顺序</button>' +
     '<button class="' + (S.lecView === 'kp' ? 'on' : '') + '" data-act="lecView" data-v="kp">按知识点</button></div>';
   if (pts && S.lecView === 'kp'){
-    h += '<div class="card">';
-    pts.forEach(function(pt){
-      var pi = items.filter(function(x){ return x.kp === pt.id; });
-      if (!pi.length) return;
-      h += '<div class="kp-row"><div class="kp-name">🧩 ' + esc(pt.name) + '<small>' + doneOf(bid, pi) + ' / ' + pi.length + '</small></div><div class="nums">' +
-        pi.map(function(x){ return numBtn(bid, x, shortLabel(x), true); }).join('') + '</div></div>';
-    });
-    h += '<div class="muted sm mt">题号里的字：练 = 课堂练习，挑 = 挑战，拓 = 拓展，复 = 复习巩固，延 = 拓展延伸</div></div>';
+    h += '<div class="card">' + lecKpGroups(f.season.bank, f.n).map(function(g){ return kpRowHTML(f.season.bank, f.n, g, null); }).join('') +
+      '<div class="muted sm mt">' + SEC_HINT + '</div></div>';
   } else GROUPS.forEach(function(g){
     var gi = items.filter(function(x){ return groupOf(x) === g.key; });
     if (!gi.length) return;
@@ -994,28 +996,59 @@ function renderLecture(){
   $('#sheet').innerHTML = h + '</div>';
 }
 
-/* 学季的知识点总览：同一知识点的讲义题和错题放在一起，题号带讲次，方便回书里找 */
+/* ---------- 按章节看知识点：先分讲，再列这一讲的知识点；别的讲里的同类题折叠在每个知识点下面 ---------- */
+var SEC_HINT = '题号就是讲义里的位置：练 = 课堂练习，挑 = 挑战，拓 = 拓展，复 = 复习巩固，延 = 拓展延伸';
+function pointIn(bank, pid){ return (bank.points || []).filter(function(p){ return p.id === pid; })[0] || null; }
+function itemOrder(a, b){
+  return a.lecture - b.lecture || GROUPS.map(function(g){ return g.key; }).indexOf(groupOf(a)) - GROUPS.map(function(g){ return g.key; }).indexOf(groupOf(b)) || a.no - b.no;
+}
+/* 知识点按它在这一讲里第一次出现的位置排，和讲义的讲解顺序一致 */
+function lecKpGroups(bank, n){
+  var order = [], by = {};
+  lecItems(findSub(subIdOf(bank.id, n))).forEach(function(x){
+    var k = x.kp || '';
+    if (!by[k]){ by[k] = []; order.push(k); }
+    by[k].push(x);
+  });
+  return order.map(function(k){ return { pid:k, point:pointIn(bank, k), items:by[k] }; });
+}
+function kpRowHTML(bank, n, g, qs){
+  var others = g.pid ? bank.items.filter(function(x){ return x.kp === g.pid && x.lecture !== n; }).sort(itemOrder) : [];
+  var h = '<div class="kp-row"><div class="kp-name">🧩 ' + esc(g.point ? g.point.name : '其他') + '<small>' +
+    (qs && qs.length ? '<span class="err">错题 ' + qs.length + '</span> · ' : '') + '做了 ' + doneOf(bank.id, g.items) + '/' + g.items.length + '</small></div>';
+  if (qs && qs.length) h += '<div class="leaves mt">' + qs.map(leafHTML).join('') + '</div>';
+  h += '<div class="nums">' + g.items.map(function(x){ return numBtn(bank.id, x, shortLabel(x), true); }).join('') + '</div>';
+  if (others.length) h += '<details class="kp-more"><summary>别的讲还有 ' + others.length + ' 道同类题</summary><div class="nums">' +
+    others.map(function(x){ return numBtn(bank.id, x, shortLabel(x, true), true); }).join('') + '</div></details>';
+  return h + '</div>';
+}
+
 function openKP(seasonId){
   S.kpOpen = seasonId; S.openLec = null; S.openQ = null; S.lp = null; S.mark = null;
+  S.kpLec = S.kpLec || {};
   renderSheet(); openSheet();
 }
 function renderKP(){
-  var b = bankById(S.kpOpen); if (!b || !b.points){ hideSheet(); return; }
-  var byKp = {};
-  S.questions.forEach(function(q){ var k = kpOfQ(q); if (k) (byKp[k] = byKp[k] || []).push(q); });
-  var h = '<div class="sheet-top"><button class="icon-btn" data-act="closeSheet">‹</button><div class="t">' + esc(b.name) + ' · 知识点</div><span class="icon-btn"></span></div><div class="wrap">';
-  h += '<div class="muted sm">同一个知识点的题放在一起，包括别的讲「复习巩固」里的同类题。题号标着原来的位置：「5讲·练3」就是第5讲加油站课堂练习第3题。</div>';
-  (b.cats || []).forEach(function(c){
-    var ps = b.points.filter(function(p){ return p.cat === c.id; });
-    if (!ps.length) return;
-    h += '<div class="card"><h2>' + esc(c.name) + '</h2>';
-    ps.forEach(function(pt){
-      var pi = b.items.filter(function(x){ return x.kp === pt.id; });
-      var qs = byKp[kpKey(b.id, pt.id)] || [];
-      h += '<div class="kp-row"><div class="kp-name">' + esc(pt.name) + '<small>' + (qs.length ? '错题 ' + qs.filter(isLit).length + '/' + qs.length + ' · ' : '') + '做了 ' + doneOf(b.id, pi) + '/' + pi.length + '</small></div>' +
-        (qs.length ? '<div class="leaves mt">' + qs.map(leafHTML).join('') + '</div>' : '') +
-        '<div class="nums">' + pi.map(function(x){ return numBtn(b.id, x, shortLabel(x, true), true); }).join('') + '</div></div>';
-    });
+  var b = bankById(S.kpOpen), se = seasons().filter(function(x){ return x.id === S.kpOpen; })[0];
+  if (!b || !b.points || !se){ hideSheet(); return; }
+  var h = '<div class="sheet-top"><button class="icon-btn" data-act="closeSheet">‹</button><div class="t">' + esc(b.name) + ' · 按章节看知识点</div><span class="icon-btn"></span></div><div class="wrap">';
+  h += '<div class="muted sm">点开一讲，看这一讲有哪些知识点。' + SEC_HINT + '。</div>';
+  lectureList(se).forEach(function(l){
+    var groups = lecKpGroups(b, l.n), all = itemsOf(l.id);
+    if (!all.length) return;
+    var qs = S.questions.filter(function(q){ return q.subId === l.id; }), open = S.kpLec[l.id], used = [];
+    h += '<div class="card"><button class="kp-lec' + (open ? ' open' : '') + '" data-act="kpLec" data-id="' + esc(l.id) + '"><span class="grow"><b>' + esc(l.label) + '</b><small>' +
+      groups.length + ' 个知识点 · 做了 ' + doneOf(b.id, all) + '/' + all.length + (qs.length ? ' · <span class="err">错题 ' + qs.length + '</span>' : '') + '</small></span><i>›</i></button>';
+    if (open){
+      h += '<div class="kp-body">' + groups.map(function(g){
+        var gq = qs.filter(function(q){ return kpOfQ(q) === kpKey(b.id, g.pid); });
+        used = used.concat(gq);
+        return kpRowHTML(b, l.n, g, gq);
+      }).join('');
+      var rest = qs.filter(function(q){ return used.indexOf(q) < 0; });
+      if (rest.length) h += '<div class="kp-row"><div class="kp-name">📷 其他错题<small>还没选知识点</small></div><div class="leaves mt">' + rest.map(leafHTML).join('') + '</div></div>';
+      h += '</div>';
+    }
     h += '</div>';
   });
   $('#sheet').innerHTML = h + '</div>';
@@ -1400,6 +1433,7 @@ var ACT = {
   openLec: function(el){ openLecture(el.dataset.id); },
   openKey: function(el){ openItem(el.dataset.key); var i = $('#lpIn'); if (i && window.innerWidth > 700) i.focus(); },
   openKP: function(el){ openKP(el.dataset.id); },
+  kpLec: function(el){ var k = el.dataset.id; S.kpLec[k] = !S.kpLec[k]; var top = $('#sheet').scrollTop; renderSheet(); $('#sheet').scrollTop = top; },
   lecView: function(el){ S.lecView = el.dataset.v; var top = $('#sheet').scrollTop; renderSheet(); $('#sheet').scrollTop = top; },
   itemBack: function(){ S.lp = null; renderSheet(); },
   itemSubmit: submitItem,
