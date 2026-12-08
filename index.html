@@ -89,6 +89,16 @@ textarea.tall{min-height:140px}
 .num.ok{background:#e8f5e9;border-color:#a5d6a7;color:#2e7d32}
 .num.no{background:#fdecea;border-color:#ef9a9a;color:#c62828}
 .num.pick{background:#e53935;border-color:#e53935;color:#fff}
+.num.wide{width:auto;min-width:58px;padding:0 10px;font-size:15px}
+.seg{display:flex;background:#ece9e0;border-radius:12px;padding:3px;margin-top:12px}
+.seg button{flex:1;padding:8px 6px;border-radius:10px;font-weight:600;font-size:15px;color:var(--sub)}
+.seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.1)}
+.kp-row{border-top:1px dashed var(--line);padding:12px 0 4px}
+.kp-row:first-of-type{border-top:0}
+.kp-name{font-weight:700;font-size:16px;display:flex;align-items:baseline;gap:8px}
+.kp-name small{margin-left:auto;font-weight:400;color:var(--sub);font-size:13px;white-space:nowrap}
+.kp-tag{display:inline-block;font-size:13px;font-weight:600;color:#6a4fb3;background:#f1ecfb;border-radius:999px;padding:2px 10px;margin-top:6px}
+.bhead .kp-btn{font-size:14px;font-weight:600;color:#6a4fb3;background:#f1ecfb;border-radius:999px;padding:4px 12px}
 .markbar{position:sticky;bottom:calc(10px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:10px;margin-top:14px;padding:10px 12px 10px 18px;background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:0 6px 24px rgba(0,0,0,.12)}
 .gh{display:flex;align-items:baseline;justify-content:space-between}
 .gh h2{margin:0}
@@ -271,6 +281,7 @@ var GROUPS = [
   { key:'Review', name:'加油站 · 复习巩固' }, { key:'T', name:'拓展延伸' }
 ];
 var SEC_SHORT = { Practice:'课堂练习', Challenge:'挑战', Extension:'拓展', Review:'复习巩固', T:'拓展延伸' };
+var SEC_TAG = { Practice:'练', Challenge:'挑', Extension:'拓', Review:'复', T:'延' };
 function pad2(n){ return (n < 10 ? '0' : '') + n; }
 function subIdOf(seasonId, n){ return seasonId + '-L' + pad2(n); }
 
@@ -305,7 +316,7 @@ var DB = {
   clear: function(s){ return this.req(s, 'readwrite', function(o){ return o.clear(); }); }
 };
 
-var S = { tab:'tree', questions:[], banks:[], prog:{}, settings:null, draft:null, openQ:null, openLec:null, lp:null, mark:null, ui:{}, secOpen:{ child:true } };
+var S = { tab:'tree', questions:[], banks:[], prog:{}, settings:null, draft:null, openQ:null, openLec:null, kpOpen:null, lp:null, mark:null, lecView:'order', ui:{}, secOpen:{ child:true } };
 
 function defaultSettings(){
   return { childName:'', grade:'三年级', system:'学而思', ref:'',
@@ -325,7 +336,7 @@ function putQ(q){ return DB.put('questions', q); }
 function aiReady(){ var a = S.settings.ai; return !!(a.key && a.base && a.model); }
 function blankP(){ return { q:'', a:'', exp:'' }; }
 function newDraft(){
-  return { id:null, image:'', subId:'', note:'', question:'', knowledge:'', answer:'', analysis:'', mistake:'',
+  return { id:null, image:'', subId:'', kp:'', note:'', question:'', knowledge:'', answer:'', analysis:'', mistake:'',
     practice:[blankP(), blankP(), blankP()], showFields:false };
 }
 
@@ -378,6 +389,39 @@ function itemByKey(key){
   return null;
 }
 function groupOf(it){ return it.src === '拓展延伸' ? 'T' : it.section; }
+function shortLabel(it, withLec){ return (withLec ? it.lecture + '讲·' : '') + SEC_TAG[groupOf(it)] + it.no; }
+
+/* ---------- 知识点（比讲次更细，同一知识点的题可以来自不同讲，比如复习巩固） ---------- */
+function kpKey(bankId, pid){ return pid ? bankId + '/' + pid : ''; }
+function findPoint(key){
+  var k = String(key || ''), c = k.indexOf('/');
+  if (c < 0) return null;
+  var b = bankById(k.slice(0, c)), pid = k.slice(c + 1);
+  if (!b || !b.points) return null;
+  for (var i = 0; i < b.points.length; i++) if (b.points[i].id === pid) return { bank:b, point:b.points[i], key:k };
+  return null;
+}
+function kpOfQ(q){
+  var r = itemByKey(q.origin);
+  if (r && r.item.kp) return kpKey(r.bank.id, r.item.kp);
+  return q.kp || '';
+}
+function kpTagHTML(key){ var p = findPoint(key); return p ? '<span class="kp-tag">🧩 ' + esc(p.point.name) + '</span>' : ''; }
+function kpOptions(selected){
+  var h = '<option value="">不选（或让 AI 判断）</option>';
+  S.banks.forEach(function(b){
+    if (!b.points) return;
+    (b.cats || []).forEach(function(c){
+      var ps = b.points.filter(function(p){ return p.cat === c.id; });
+      if (!ps.length) return;
+      h += '<optgroup label="' + esc(b.name + ' · ' + c.name) + '">' + ps.map(function(p){
+        var k = kpKey(b.id, p.id);
+        return '<option value="' + esc(k) + '"' + (k === selected ? ' selected' : '') + '>' + esc(p.name) + '</option>';
+      }).join('') + '</optgroup>';
+    });
+  });
+  return h;
+}
 function itemLabel(it){ return '第' + it.lecture + '讲 · ' + (SEC_SHORT[groupOf(it)] || it.src) + ' 第' + it.no + '题'; }
 /* 加油站的课堂练习、挑战、拓展有老师讲解视频；复习巩固和拓展延伸没有 */
 function videoOf(key){
@@ -396,6 +440,11 @@ function lectureSummaries(){
   var out = [];
   S.banks.forEach(function(b){ b.lectures.forEach(function(l){ out.push('- ' + subIdOf(b.id, l.no) + ' ' + b.name + ' 第' + l.no + '讲 ' + l.name + (l.summary ? '：' + l.summary : '')); }); });
   return out.length ? '\n学而思讲义各讲的核心题型和方法（归类、写解析时参考）：\n' + out.join('\n') : '';
+}
+function kpListText(){
+  var out = [];
+  S.banks.forEach(function(b){ (b.points || []).forEach(function(p){ out.push(kpKey(b.id, p.id) + '：' + p.name); }); });
+  return out.length ? '\n可选知识点（id：名称）：\n' + out.join('\n') : '';
 }
 function bankRefText(subId, n){
   var f = findSub(subId);
@@ -507,6 +556,7 @@ function viewTree(){
     lecs.forEach(function(l){ sq = sq.concat(bySub[l.id] || []); });
     var sl = sq.filter(isLit).length, full = sq.length && sl === sq.length;
     h += '<div class="branch"><div class="bcard ' + (full ? 'glow' : '') + '"><div class="bhead"><span>' + esc(se.icon) + '</span><span>' + esc(se.name) + '</span>' +
+      (se.bank && se.bank.points ? '<button class="kp-btn" data-act="openKP" data-id="' + esc(se.id) + '">🧩 按知识点</button>' : '') +
       '<span class="cnt">' + (sq.length ? (full ? '🌟 ' : '') + '错题 ' + sl + '/' + sq.length : '') + '</span></div>';
     lecs.forEach(function(l){
       var qs = bySub[l.id] || [], pg = lecProgress(l.id);
@@ -573,6 +623,7 @@ function viewAdd(){
   h += '<div class="row mt"><label class="btn primary grow" for="camIn">拍照</label><label class="btn grow" for="picIn">从相册选</label></div>' +
        '<input id="camIn" class="offscreen" type="file" accept="image/*" capture="environment"><input id="picIn" class="offscreen" type="file" accept="image/*">';
   h += '<label class="f">属于哪一讲</label><select class="inp" data-f="subId">' + topicOptions(d.subId) + '</select>';
+  if (S.banks.some(function(b){ return b.points; })) h += '<label class="f">知识点（选填）</label><select class="inp" data-f="kp">' + kpOptions(d.kp) + '</select>';
   h += '<label class="f">孩子写的错误答案（选填）</label><input class="inp" data-f="note" value="' + esc(d.note) + '" placeholder="AI 会自动从照片里识别">';
   h += '<button class="btn gold block big mt" data-act="aiRecognize">🤖 AI 识别 · 写解析 · 出 3 道练习</button>';
   if (!aiReady()) h += '<div class="warn mt">还没配置 AI。 <button class="link" data-act="tab" data-tab="settings">去设置 ›</button></div>';
@@ -662,13 +713,18 @@ function openSheet(){
 function hideSheet(){
   $('#sheet').classList.remove('open');
   document.body.style.overflow = '';
-  S.openQ = null; S.openLec = null; S.lp = null; S.mark = null; render();
+  S.openQ = null; S.openLec = null; S.kpOpen = null; S.lp = null; S.mark = null; render();
 }
 function closeDetail(){
-  if (S.openLec){ S.openQ = null; renderLecture(); $('#sheet').scrollTop = 0; render(); return; }
+  if (S.openLec || S.kpOpen || S.lp){ S.openQ = null; renderSheet(); $('#sheet').scrollTop = 0; render(); return; }
   hideSheet();
 }
-function renderSheet(){ if (S.openQ) renderDetail(); else if (S.openLec) renderLecture(); }
+function renderSheet(){
+  if (S.openQ) renderDetail();
+  else if (S.lp) renderItem();
+  else if (S.openLec) renderLecture();
+  else if (S.kpOpen) renderKP();
+}
 
 /* 讲义题图是整页宽的截图，手机上字太小，所以窄屏再用大字显示一遍题目文字 */
 function figureHTML(text, img){
@@ -755,6 +811,7 @@ function renderDetail(){
   if (q.image) h += '<img class="photo" src="' + q.image + '" data-act="zoom" alt="">';
   if (q.question) h += '<div class="pre qtext' + (org && q.image ? ' narrow-only' : '') + '">' + esc(q.question) + '</div>';
   if (org) h += '<div class="origin">📚 讲义原题：' + esc(org.bank.name + ' ' + itemLabel(org.item)) + '</div>';
+  h += kpTagHTML(kpOfQ(q));
   h += '<div class="status">';
   if (q.state === 'new') h += '<span class="tag new">待点亮</span>';
   else if (q.state === 'lit') h += '<span class="tag lit">💡 已点亮</span><span class="sdots">' + INTERVALS.map(function(d, i){ return '<i class="' + (i < q.stage ? 'on' : '') + '"></i>'; }).join('') + '</span><span>' + (isDue(q) ? '今天复习' : '下次复习：' + relDay(q.nextReview)) + '</span>';
@@ -879,8 +936,8 @@ function reviewDone(q, ok){
 
 /* ---------- 按讲练习 ---------- */
 function openLecture(subId){
-  S.openLec = subId; S.openQ = null; S.lp = null; S.mark = null;
-  renderLecture(); openSheet();
+  S.openLec = subId; S.kpOpen = null; S.openQ = null; S.lp = null; S.mark = null;
+  renderSheet(); openSheet();
 }
 function lecItems(f){
   var items = itemsOf(f.id), out = [];
@@ -889,9 +946,15 @@ function lecItems(f){
 }
 function lecInfo(f){ return f.season.bank ? f.season.bank.lectures.filter(function(l){ return l.no === f.n; })[0] : null; }
 
+function numBtn(bankId, x, label, wide){
+  var key = itemKey(bankId, x), p = S.prog[key], cls = 'num' + (wide ? ' wide' : '');
+  if (S.mark) return '<button class="' + cls + (S.mark.sel[key] ? ' pick' : '') + '" data-act="markToggle" data-key="' + esc(key) + '">' + esc(label) + '</button>';
+  return '<button class="' + cls + (p ? (p.ok ? ' ok' : ' no') : '') + '" data-act="openKey" data-key="' + esc(key) + '">' + esc(label) + '</button>';
+}
+function doneOf(bankId, list){ return list.filter(function(x){ return S.prog[itemKey(bankId, x)]; }).length; }
+
 function renderLecture(){
   var f = findSub(S.openLec); if (!f){ hideSheet(); return; }
-  if (S.lp){ renderItem(f); return; }
   var items = lecItems(f), pg = lecProgress(f.id), lec = lecInfo(f);
   var qs = S.questions.filter(function(q){ return q.subId === f.id; });
   var h = '<div class="sheet-top"><button class="icon-btn" data-act="closeSheet">‹</button><div class="t">' + esc(f.season.name) + '</div><span class="icon-btn"></span></div><div class="wrap">';
@@ -906,15 +969,23 @@ function renderLecture(){
   if (!items.length){
     h += '<div class="card empty"><div class="ic">📚</div><h2>还没有这一讲的讲义题</h2><div class="muted">到「设置 → 讲义题库」导入题库文件后，就能在这里做讲义原题。</div><button class="btn primary mt" data-act="goBank">去导入</button></div>';
   }
-  GROUPS.forEach(function(g){
+  var bid = f.season.id, pts = f.season.bank && f.season.bank.points;
+  if (items.length && pts) h += '<div class="seg"><button class="' + (S.lecView === 'order' ? 'on' : '') + '" data-act="lecView" data-v="order">按讲义顺序</button>' +
+    '<button class="' + (S.lecView === 'kp' ? 'on' : '') + '" data-act="lecView" data-v="kp">按知识点</button></div>';
+  if (pts && S.lecView === 'kp'){
+    h += '<div class="card">';
+    pts.forEach(function(pt){
+      var pi = items.filter(function(x){ return x.kp === pt.id; });
+      if (!pi.length) return;
+      h += '<div class="kp-row"><div class="kp-name">🧩 ' + esc(pt.name) + '<small>' + doneOf(bid, pi) + ' / ' + pi.length + '</small></div><div class="nums">' +
+        pi.map(function(x){ return numBtn(bid, x, shortLabel(x), true); }).join('') + '</div></div>';
+    });
+    h += '<div class="muted sm mt">题号里的字：练 = 课堂练习，挑 = 挑战，拓 = 拓展，复 = 复习巩固，延 = 拓展延伸</div></div>';
+  } else GROUPS.forEach(function(g){
     var gi = items.filter(function(x){ return groupOf(x) === g.key; });
     if (!gi.length) return;
-    var done = gi.filter(function(x){ return S.prog[itemKey(f.season.id, x)]; }).length;
-    h += '<div class="card"><div class="gh"><h2>' + esc(g.name) + '</h2><span class="muted sm">' + done + ' / ' + gi.length + '</span></div><div class="nums">' + gi.map(function(x){
-      var key = itemKey(f.season.id, x), p = S.prog[key];
-      if (S.mark) return '<button class="num' + (S.mark.sel[key] ? ' pick' : '') + '" data-act="markToggle" data-key="' + esc(key) + '">' + x.no + '</button>';
-      return '<button class="num ' + (p ? (p.ok ? 'ok' : 'no') : '') + '" data-act="openItem" data-id="' + esc(x.id) + '">' + x.no + '</button>';
-    }).join('') + '</div></div>';
+    h += '<div class="card"><div class="gh"><h2>' + esc(g.name) + '</h2><span class="muted sm">' + doneOf(bid, gi) + ' / ' + gi.length + '</span></div><div class="nums">' +
+      gi.map(function(x){ return numBtn(bid, x, String(x.no)); }).join('') + '</div></div>';
   });
   if (S.mark){
     var n = Object.keys(S.mark.sel).length;
@@ -923,12 +994,39 @@ function renderLecture(){
   $('#sheet').innerHTML = h + '</div>';
 }
 
+/* 学季的知识点总览：同一知识点的讲义题和错题放在一起，题号带讲次，方便回书里找 */
+function openKP(seasonId){
+  S.kpOpen = seasonId; S.openLec = null; S.openQ = null; S.lp = null; S.mark = null;
+  renderSheet(); openSheet();
+}
+function renderKP(){
+  var b = bankById(S.kpOpen); if (!b || !b.points){ hideSheet(); return; }
+  var byKp = {};
+  S.questions.forEach(function(q){ var k = kpOfQ(q); if (k) (byKp[k] = byKp[k] || []).push(q); });
+  var h = '<div class="sheet-top"><button class="icon-btn" data-act="closeSheet">‹</button><div class="t">' + esc(b.name) + ' · 知识点</div><span class="icon-btn"></span></div><div class="wrap">';
+  h += '<div class="muted sm">同一个知识点的题放在一起，包括别的讲「复习巩固」里的同类题。题号标着原来的位置：「5讲·练3」就是第5讲加油站课堂练习第3题。</div>';
+  (b.cats || []).forEach(function(c){
+    var ps = b.points.filter(function(p){ return p.cat === c.id; });
+    if (!ps.length) return;
+    h += '<div class="card"><h2>' + esc(c.name) + '</h2>';
+    ps.forEach(function(pt){
+      var pi = b.items.filter(function(x){ return x.kp === pt.id; });
+      var qs = byKp[kpKey(b.id, pt.id)] || [];
+      h += '<div class="kp-row"><div class="kp-name">' + esc(pt.name) + '<small>' + (qs.length ? '错题 ' + qs.filter(isLit).length + '/' + qs.length + ' · ' : '') + '做了 ' + doneOf(b.id, pi) + '/' + pi.length + '</small></div>' +
+        (qs.length ? '<div class="leaves mt">' + qs.map(leafHTML).join('') + '</div>' : '') +
+        '<div class="nums">' + pi.map(function(x){ return numBtn(b.id, x, shortLabel(x, true), true); }).join('') + '</div></div>';
+    });
+    h += '</div>';
+  });
+  $('#sheet').innerHTML = h + '</div>';
+}
+
 /* 家长录入：直接勾选这一讲做错的讲义题，批量挂到树上 */
 function startMarks(){
   var f = findSub(S.openLec), sel = {};
   S.questions.forEach(function(q){ if (q.subId === f.id && q.origin) sel[q.origin] = true; });
   S.mark = { sel:sel };
-  renderLecture();
+  renderSheet();
 }
 function saveMarks(){
   var f = findSub(S.openLec), sel = S.mark.sel, added = 0, removed = 0, kept = 0;
@@ -949,7 +1047,7 @@ function saveMarks(){
   });
   saveProg();
   S.mark = null;
-  renderLecture(); render(); $('#sheet').scrollTop = 0;
+  renderSheet(); render(); $('#sheet').scrollTop = 0;
   var msg = [];
   if (added) msg.push('挂上 ' + added + ' 题 🌱');
   if (removed) msg.push('拿掉 ' + removed + ' 题');
@@ -957,12 +1055,19 @@ function saveMarks(){
   toast(msg.length ? msg.join('，') : '没有变化');
 }
 
-function renderItem(f){
+/* 下一题：从讲次页进来按讲义顺序走，从知识点页进来在同一知识点里走 */
+function itemList(r){
+  var f = findSub(subIdOf(r.bank.id, r.item.lecture));
+  if (S.openLec || !r.item.kp) return lecItems(f);
+  return lectureList(f.season).reduce(function(a, l){ return a.concat(lecItems(l).filter(function(x){ return x.kp === r.item.kp; })); }, []);
+}
+function renderItem(){
   var lp = S.lp, r = itemByKey(lp.key);
-  if (!r){ S.lp = null; renderLecture(); return; }
-  var it = r.item, list = lecItems(f), idx = list.indexOf(it);
-  var h = '<div class="sheet-top"><button class="icon-btn" data-act="itemBack">‹</button><div class="t">' + esc(f.label) + '</div><span class="icon-btn"></span></div><div class="wrap"><div class="card">';
-  h += '<div class="muted sm">' + esc(GROUPS.filter(function(g){ return g.key === groupOf(it); })[0].name + ' · 第 ' + it.no + ' 题') + '</div>';
+  if (!r){ S.lp = null; renderSheet(); return; }
+  var it = r.item, f = findSub(subIdOf(r.bank.id, it.lecture)), list = itemList(r), idx = list.indexOf(it);
+  var h = '<div class="sheet-top"><button class="icon-btn" data-act="itemBack">‹</button><div class="t">' + esc(S.openLec ? f.label : r.bank.name + ' · 知识点') + '</div><span class="icon-btn"></span></div><div class="wrap"><div class="card">';
+  h += '<div class="muted sm">' + esc((S.openLec ? '' : f.label + ' · ') + GROUPS.filter(function(g){ return g.key === groupOf(it); })[0].name + ' · 第 ' + it.no + ' 题') + '</div>';
+  if (it.kp) h += kpTagHTML(kpKey(r.bank.id, it.kp));
   h += figureHTML(it.question, it.image);
 
   if (lp.result == null && lp.self){
@@ -981,17 +1086,17 @@ function renderItem(f){
     if (lp.given) h += '<div class="mine">你的答案：' + esc(lp.given) + '</div>';
     h += keyHTML(it.answer, it.solution) + videoHTML(lp.key);
     if (!lp.result && lp.given) h += '<button class="link gray" data-act="itemOverride">其实我答对了</button>';
-    h += '<div class="row mt">' + (idx >= 0 && idx < list.length - 1 ? '<button class="btn primary grow" data-act="openItem" data-id="' + esc(list[idx + 1].id) + '">下一题 →</button>' : '<button class="btn primary grow" data-act="itemBack">回到题目列表</button>') +
+    h += '<div class="row mt">' + (idx >= 0 && idx < list.length - 1 ? '<button class="btn primary grow" data-act="openKey" data-key="' + esc(itemKey(r.bank.id, list[idx + 1])) + '">下一题 →</button>' : '<button class="btn primary grow" data-act="itemBack">回到题目列表</button>') +
       (q && !lp.result ? '<button class="btn gold grow" data-act="openQ" data-id="' + q.id + '">去点亮它</button>' : '') +
       '<button class="btn grow" data-act="itemRetry">再做一次</button></div>';
   }
   $('#sheet').innerHTML = h + '</div></div>';
 }
 
-function openItem(id){
-  var f = findSub(S.openLec), key = f.season.id + ':' + id, p = S.prog[key];
+function openItem(key){
+  var p = S.prog[key];
   S.lp = { key:key, result:p ? p.ok : null, given:p && p.given || '', tries:0 };
-  renderLecture(); $('#sheet').scrollTop = 0;
+  renderSheet(); $('#sheet').scrollTop = 0;
 }
 function submitItem(){
   var lp = S.lp, r = itemByKey(lp.key), el = $('#lpIn');
@@ -999,11 +1104,11 @@ function submitItem(){
   if (!val){ toast('先写下你的答案'); return; }
   lp.given = val;
   judge(r.item.question, r.item.answer, val).then(function(res){
-    if (res.ok === null){ lp.self = true; renderLecture(); return; }
+    if (res.ok === null){ lp.self = true; renderSheet(); return; }
     lp.tries++;
     if (res.ok) finishItem(true);
     else if (lp.tries >= 2) finishItem(false);
-    else { lp.fb = { comment:res.comment }; renderLecture(); var i = $('#lpIn'); if (i) i.focus(); }
+    else { lp.fb = { comment:res.comment }; renderSheet(); var i = $('#lpIn'); if (i) i.focus(); }
   });
 }
 function finishItem(ok){
@@ -1012,7 +1117,7 @@ function finishItem(ok){
   S.prog[lp.key] = { ok:ok, t:Date.now(), given:lp.given || '' };
   saveProg();
   if (!ok) addMistakeFromItem(lp.key, lp.given);
-  renderLecture(); render();
+  renderSheet(); render();
   if (ok) toast('✓ 答对了！'); else toast('挂到知识树上了 🌱');
 }
 /* 做错的讲义题自动变成这一讲的错题，带上官方答案、解析、题图和讲解视频 */
@@ -1086,9 +1191,9 @@ function recognizeMessages(src){
     (src.image && src.question ? '家长已经输入的题目文字（供参考）：' + src.question + '\n' : '') +
     '科目：数学\n可选讲次（id：名称）：\n' + list.join('\n') + '\n' +
     (src.note ? '孩子当时的错误答案：' + src.note + '\n' : '') +
-    lectureSummaries() + (findSub(src.subId) ? bankRefText(src.subId, 4) : '') + refText() +
+    lectureSummaries() + kpListText() + (findSub(src.subId) ? bankRefText(src.subId, 4) : '') + refText() +
     '\n\n请按下面的 JSON 格式输出：\n' +
-    '{"question":"完整的题目文字（只写题目本身，不要包含孩子的作答）","childAnswer":"图片里孩子写的错误作答，没有就留空","topicId":"从上面列表中选一个最合适的讲次 id；哪一讲都不对就留空","knowledge":"考察的知识点","answer":"正确答案","analysis":"分步解析","mistake":"孩子可能出错的原因和提醒","practice":[{"q":"练习题1","a":"答案","exp":"简要解析"},{"q":"练习题2","a":"答案","exp":"简要解析"},{"q":"练习题3","a":"答案","exp":"简要解析"}]}';
+    '{"question":"完整的题目文字（只写题目本身，不要包含孩子的作答）","childAnswer":"图片里孩子写的错误作答，没有就留空","topicId":"从上面列表中选一个最合适的讲次 id；哪一讲都不对就留空","kpId":"从知识点列表中选一个最合适的 id；都不对就留空","knowledge":"考察的知识点","answer":"正确答案","analysis":"分步解析","mistake":"孩子可能出错的原因和提醒","practice":[{"q":"练习题1","a":"答案","exp":"简要解析"},{"q":"练习题2","a":"答案","exp":"简要解析"},{"q":"练习题3","a":"答案","exp":"简要解析"}]}';
   var content = src.image ? [{ type:'text', text:text }, { type:'image_url', image_url:{ url:src.image } }] : text;
   return [{ role:'system', content:sysPrompt() }, { role:'user', content:content }];
 }
@@ -1164,6 +1269,7 @@ function aiRecognize(){
     var p = normPractice(j.practice);
     if (p.length){ while (p.length < 3) p.push(blankP()); d.practice = p; }
     if (!d.subId && j.topicId && findSub(j.topicId)) d.subId = j.topicId;
+    if (!d.kp && j.kpId && findPoint(j.kpId)) d.kp = j.kpId;
     d.showFields = true;
     render(); toast('识别完成，请家长核对一下');
   }).catch(function(e){ alert(e.message); }).then(function(){ loading(false); });
@@ -1180,6 +1286,7 @@ function aiFillQ(){
     var p = normPractice(j.practice);
     if (p.length){ q.practice = p.map(freshP); S.ui.pi = 0; S.ui.fb = {}; S.ui.self = {}; }
     if (!findSub(q.subId) && j.topicId && findSub(j.topicId)) q.subId = j.topicId;
+    if (!q.kp && j.kpId && findPoint(j.kpId)) q.kp = j.kpId;
     S.ui.showAnalysis = true;
     return putQ(q);
   }).then(function(){ renderDetail(); toast('解析已更新'); })
@@ -1220,7 +1327,7 @@ function saveDraft(){
     var prev = oldP.filter(function(o){ return o.q === p.q.trim(); })[0];
     return prev ? Object.assign({}, prev, { a:p.a.trim(), exp:p.exp.trim() }) : freshP({ q:p.q.trim(), a:p.a.trim(), exp:p.exp.trim() });
   });
-  var fields = { image:d.image, subjectId:'math', subId: f ? d.subId : '', note:d.note.trim(), question:d.question.trim(),
+  var fields = { image:d.image, subjectId:'math', subId: f ? d.subId : '', kp: findPoint(d.kp) ? d.kp : '', note:d.note.trim(), question:d.question.trim(),
     knowledge:d.knowledge.trim(), answer:d.answer.trim(), analysis:d.analysis.trim(), mistake:d.mistake.trim(), practice:practice };
   var q;
   if (existing) q = Object.assign(existing, fields);
@@ -1287,29 +1394,31 @@ function loadDemo(){
 /* ---------- 操作 ---------- */
 var ACT = {
   tab: function(el){ S.tab = el.dataset.tab; render(); window.scrollTo(0, 0); },
-  goBank: function(){ if (S.openQ || S.openLec) hideSheet(); S.tab = 'settings'; S.secOpen.bank = true; render(); window.scrollTo(0, 0); },
+  goBank: function(){ if (S.openQ || S.openLec || S.kpOpen) hideSheet(); S.tab = 'settings'; S.secOpen.bank = true; render(); window.scrollTo(0, 0); },
   openQ: function(el){ openDetail(el.dataset.id); },
   closeSheet: function(){ if (S.openQ) closeDetail(); else hideSheet(); },
   openLec: function(el){ openLecture(el.dataset.id); },
-  openItem: function(el){ openItem(el.dataset.id); var i = $('#lpIn'); if (i && window.innerWidth > 700) i.focus(); },
-  itemBack: function(){ S.lp = null; renderLecture(); },
+  openKey: function(el){ openItem(el.dataset.key); var i = $('#lpIn'); if (i && window.innerWidth > 700) i.focus(); },
+  openKP: function(el){ openKP(el.dataset.id); },
+  lecView: function(el){ S.lecView = el.dataset.v; var top = $('#sheet').scrollTop; renderSheet(); $('#sheet').scrollTop = top; },
+  itemBack: function(){ S.lp = null; renderSheet(); },
   itemSubmit: submitItem,
-  itemPaper: function(){ S.lp.self = true; S.lp.given = ''; renderLecture(); },
+  itemPaper: function(){ S.lp.self = true; S.lp.given = ''; renderSheet(); },
   itemMark: function(el){ finishItem(el.dataset.v === '1'); },
   itemGiveUp: function(){ finishItem(false); },
   itemOverride: function(){
     var lp = S.lp; lp.result = true;
     S.prog[lp.key] = { ok:true, t:Date.now(), given:lp.given || '' };
     undoAutoMistake(lp.key);
-    saveProg(); renderLecture(); render();
+    saveProg(); renderSheet(); render();
   },
   markStart: startMarks,
   markToggle: function(el){
     var k = el.dataset.key, sel = S.mark.sel;
     if (sel[k]) delete sel[k]; else sel[k] = true;
-    var top = $('#sheet').scrollTop; renderLecture(); $('#sheet').scrollTop = top;
+    var top = $('#sheet').scrollTop; renderSheet(); $('#sheet').scrollTop = top;
   },
-  markCancel: function(){ S.mark = null; renderLecture(); },
+  markCancel: function(){ S.mark = null; renderSheet(); },
   markSave: saveMarks,
   markFromAdd: function(){
     var v = $('#markLec').value;
@@ -1317,7 +1426,7 @@ var ACT = {
     S.tab = 'tree'; render();
     openLecture(v); startMarks();
   },
-  itemRetry: function(){ S.lp = { key:S.lp.key, result:null, given:'', tries:0 }; renderLecture(); },
+  itemRetry: function(){ S.lp = { key:S.lp.key, result:null, given:'', tries:0 }; renderSheet(); },
   menu: function(){ S.ui.menu = !S.ui.menu; renderDetail(); },
   zoom: function(el){ zoomImg(el.getAttribute('src')); },
   toggleAnalysis: function(){ S.ui.showAnalysis = !S.ui.showAnalysis; renderDetail(); if (S.ui.showAnalysis) $('#sheet').scrollTo({ top:0, behavior:'smooth' }); },
@@ -1360,7 +1469,7 @@ var ACT = {
     var q = curQ();
     var p = (q.practice || []).map(function(x){ return { q:x.q, a:x.a, exp:x.exp }; });
     while (p.length < 3) p.push(blankP());
-    S.draft = { id:q.id, image:q.image, subId:findSub(q.subId) ? q.subId : '', note:q.note || '', question:q.question || '',
+    S.draft = { id:q.id, image:q.image, subId:findSub(q.subId) ? q.subId : '', kp:q.kp || '', note:q.note || '', question:q.question || '',
       knowledge:q.knowledge || '', answer:q.answer || '', analysis:q.analysis || '', mistake:q.mistake || '', practice:p, showFields:true };
     S.tab = 'add'; hideSheet(); window.scrollTo(0, 0);
   },
@@ -1521,9 +1630,9 @@ document.addEventListener('toggle', function(e){
 /* ---------- 启动 ---------- */
 /* 本地运行时，banks/ 目录下的题库自动载入或更新（网上版本没有这个目录，需要在设置里导入） */
 function autoLoadBanks(){
-  return fetch('banks/index.json').then(function(r){ return r.ok ? r.json() : []; }).then(function(files){
+  return fetch('banks/index.json', { cache:'no-cache' }).then(function(r){ return r.ok ? r.json() : []; }).then(function(files){
     return Promise.all(files.map(function(f){
-      return fetch('banks/' + f).then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
+      return fetch('banks/' + f, { cache:'no-cache' }).then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
         var b = normBank(d), old = b && bankById(b.id);
         if (b && (!old || old.built !== b.built)) return addBank(b);
       });
